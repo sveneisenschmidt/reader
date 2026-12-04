@@ -14,6 +14,14 @@ Reader uses a background worker to refresh feeds and clean up old content. Built
 | Refresh Feeds | Fetches new articles from all subscribed feeds |
 | Cleanup Content | Trims articles to 50 per subscription |
 
+Refresh Feeds also trims every subscription to 50 articles at its end. Cleanup Content
+does the same trim without a refresh.
+
+The worker stores the state of its schedule in the cache pool `cache.scheduler_state`,
+which is in `APP_SHARE_DIR`. A worker that starts again continues the intervals of the
+worker before it. Keep `APP_SHARE_DIR` on storage that outlives a restart. Without the
+stored state an interval that is longer than the life of one worker never ends.
+
 ### Running the Worker
 
 ```bash

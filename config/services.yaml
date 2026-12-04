@@ -37,10 +37,6 @@ services:
         arguments:
             $feedContentSanitizer: "@html_sanitizer.sanitizer.app.feed_content_sanitizer"
 
-    App\EventListener\SqliteWalListener:
-        tags:
-            - { name: doctrine.event_listener, event: postConnect }
-
     App\Twig\AssetInlineExtension:
         arguments:
             $publicDir: "%kernel.project_dir%/public"

@@ -29,6 +29,7 @@ class FeedPersistenceService
     {
         $items = $this->deduplicateByGuid($items);
         $twoDaysAgo = new \DateTimeImmutable('-48 hours');
+        $oldestKept = [];
 
         foreach ($items as $itemData) {
             $existing = $this->feedItemRepository->findByGuid(
@@ -45,6 +46,22 @@ class FeedPersistenceService
             }
 
             if ($existing === null) {
+                // A feed can list items that the trim has deleted. Such an item would
+                // be stored on every refresh and deleted again by the trim after it.
+                $sguid = $itemData['subscriptionGuid'];
+                if (!array_key_exists($sguid, $oldestKept)) {
+                    $oldestKept[$sguid] =
+                        $this->feedItemRepository->findOldestKeptPublishedAt(
+                            $sguid,
+                        );
+                }
+                if (
+                    $oldestKept[$sguid] !== null
+                    && $publishedAt < $oldestKept[$sguid]
+                ) {
+                    continue;
+                }
+
                 $feedItem = new FeedItem(
                     $itemData['guid'],
                     $itemData['subscriptionGuid'],
@@ -81,6 +98,16 @@ class FeedPersistenceService
     public function deleteDuplicates(): int
     {
         return $this->feedItemRepository->deleteDuplicates();
+    }
+
+    /**
+     * Trims every subscription to its item limit.
+     *
+     * @return int Number of deleted items
+     */
+    public function trimToLimitPerSubscription(): int
+    {
+        return $this->feedItemRepository->trimToLimitPerSubscription();
     }
 
     #[Param(items: 'list<array<string, mixed>>')]

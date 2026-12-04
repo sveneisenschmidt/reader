@@ -16,10 +16,19 @@ use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 use PhpStaticAnalysis\Attributes\Returns;
 use PhpStaticAnalysis\Attributes\Template;
+use Symfony\Contracts\Service\ResetInterface;
 
 #[Template('T', UserPreference::class)]
-class UserPreferenceRepository extends ServiceEntityRepository
+class UserPreferenceRepository extends ServiceEntityRepository implements ResetInterface
 {
+    /**
+     * The stored values of each user that a read has asked for, by user id and key.
+     * A page reads about seven keys, and this array answers them from one query.
+     *
+     * @var array<int, array<string, string>>
+     */
+    private array $values = [];
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, UserPreference::class);
@@ -30,12 +39,9 @@ class UserPreferenceRepository extends ServiceEntityRepository
         PreferenceKey $preferenceKey,
         bool $default = false,
     ): bool {
-        $preference = $this->findOneBy([
-            'userId' => $userId,
-            'preferenceKey' => $preferenceKey->value,
-        ]);
+        $value = $this->valuesOf($userId)[$preferenceKey->value] ?? null;
 
-        return $preference?->isEnabled() ?? $default;
+        return $value === null ? $default : $value === '1';
     }
 
     public function setEnabled(
@@ -60,6 +66,7 @@ class UserPreferenceRepository extends ServiceEntityRepository
         }
 
         $this->getEntityManager()->flush();
+        unset($this->values[$userId]);
     }
 
     #[Returns('array<string, bool>')]
@@ -80,12 +87,7 @@ class UserPreferenceRepository extends ServiceEntityRepository
         PreferenceKey $preferenceKey,
         string $default = '',
     ): string {
-        $preference = $this->findOneBy([
-            'userId' => $userId,
-            'preferenceKey' => $preferenceKey->value,
-        ]);
-
-        return $preference?->getValue() ?? $default;
+        return $this->valuesOf($userId)[$preferenceKey->value] ?? $default;
     }
 
     public function setValue(
@@ -110,5 +112,25 @@ class UserPreferenceRepository extends ServiceEntityRepository
         }
 
         $this->getEntityManager()->flush();
+        unset($this->values[$userId]);
+    }
+
+    public function reset(): void
+    {
+        $this->values = [];
+    }
+
+    #[Returns('array<string, string>')]
+    private function valuesOf(int $userId): array
+    {
+        if (!isset($this->values[$userId])) {
+            $this->values[$userId] = [];
+            foreach ($this->findBy(['userId' => $userId]) as $preference) {
+                $this->values[$userId][$preference->getPreferenceKey()] =
+                    $preference->getValue();
+            }
+        }
+
+        return $this->values[$userId];
     }
 }
