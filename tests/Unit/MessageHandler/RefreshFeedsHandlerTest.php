@@ -56,8 +56,38 @@ class RefreshFeedsHandlerTest extends TestCase
     {
         $service = $this->createMock(FeedPersistenceService::class);
         $service->method('deleteDuplicates')->willReturn(0);
+        $service->method('trimToLimitPerSubscription')->willReturn(4);
 
         return $service;
+    }
+
+    #[Test]
+    public function trimsEverySubscriptionAfterTheRefresh(): void
+    {
+        $subscriptionRepository = $this->createStub(
+            SubscriptionRepository::class,
+        );
+        $subscriptionRepository->method('findAll')->willReturn([]);
+
+        $persistenceService = $this->createMock(FeedPersistenceService::class);
+        $persistenceService->method('deleteDuplicates')->willReturn(0);
+        $persistenceService
+            ->expects($this->once())
+            ->method('trimToLimitPerSubscription')
+            ->willReturn(0);
+
+        $logger = $this->createStub(LoggerInterface::class);
+
+        $handler = new RefreshFeedsHandler(
+            $this->createStub(FeedReaderService::class),
+            $persistenceService,
+            $subscriptionRepository,
+            $this->createStub(EntityManagerInterface::class),
+            $logger,
+            $this->createExceptionHandler($logger),
+            $this->createLockFactory(),
+        );
+        $handler(new RefreshFeedsMessage());
     }
 
     #[Test]
@@ -173,6 +203,7 @@ class RefreshFeedsHandlerTest extends TestCase
                             'skipped' => 0,
                             'failed' => 0,
                             'duplicates_removed' => 0,
+                            'items_trimmed' => 4,
                         ],
                         $context,
                     );

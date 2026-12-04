@@ -15,5 +15,8 @@ framework:
         #app: cache.adapter.apcu
 
         # Namespaced pools use the above "app" backend by default
-        #pools:
-            #my.dedicated.cache: null
+        pools:
+            # The run state of the worker schedule. It uses the "app" backend, which
+            # stores to the share directory, so the state outlives a worker restart
+            # and a new container.
+            cache.scheduler_state: null

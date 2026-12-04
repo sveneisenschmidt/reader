@@ -50,6 +50,61 @@ class FeedPersistenceServiceTest extends TestCase
     }
 
     #[Test]
+    public function persistFeedItemsSkipsANewItemThatTheTrimWouldDelete(): void
+    {
+        $repository = $this->createMock(FeedItemRepository::class);
+        $repository->method('findByGuid')->willReturn(null);
+        $repository
+            ->expects($this->once())
+            ->method('findOldestKeptPublishedAt')
+            ->with('feed-1')
+            ->willReturn(new \DateTimeImmutable('2024-06-01'));
+
+        $stored = [];
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager
+            ->method('persist')
+            ->willReturnCallback(function (FeedItem $item) use (&$stored) {
+                $stored[] = $item->getGuid();
+            });
+
+        $item = fn (string $guid, string $date) => [
+            'guid' => $guid,
+            'subscriptionGuid' => 'feed-1',
+            'title' => 'Test Item',
+            'link' => 'https://example.com/item',
+            'source' => 'Test Feed',
+            'excerpt' => 'Item excerpt',
+            'date' => new \DateTimeImmutable($date),
+        ];
+
+        $this->createService($repository, $entityManager)->persistFeedItems([
+            $item('older', '2024-05-31'),
+            $item('newer', '2024-06-02'),
+        ]);
+
+        $this->assertSame(['newer'], $stored);
+    }
+
+    #[Test]
+    public function trimToLimitPerSubscriptionUsesRepository(): void
+    {
+        $repository = $this->createMock(FeedItemRepository::class);
+        $repository
+            ->expects($this->once())
+            ->method('trimToLimitPerSubscription')
+            ->with()
+            ->willReturn(7);
+
+        $service = $this->createService(
+            $repository,
+            $this->createStub(EntityManagerInterface::class),
+        );
+
+        $this->assertSame(7, $service->trimToLimitPerSubscription());
+    }
+
+    #[Test]
     public function persistFeedItemsUpdatesRecentExistingItems(): void
     {
         $existingItem = $this->createMock(FeedItem::class);

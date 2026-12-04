@@ -23,6 +23,13 @@ use PhpStaticAnalysis\Attributes\Template;
 #[Template('T', FeedItem::class)]
 class FeedItemRepository extends ServiceEntityRepository
 {
+    /**
+     * The number of items that one subscription keeps. Every query of the feed page
+     * reads the title and the excerpt of each stored item when a word filter is set,
+     * so the page time grows with the item count.
+     */
+    public const int ITEMS_PER_SUBSCRIPTION = 50;
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, FeedItem::class);
@@ -122,20 +129,30 @@ class FeedItemRepository extends ServiceEntityRepository
     /**
      * Trim feed items per subscription to a maximum limit.
      * Keeps the newest items and preserves bookmarked items.
+     * Deletes the items of a subscription that no longer exists.
      *
      * @return int Number of deleted items
      */
-    public function trimToLimitPerSubscription(int $limit = 50): int
-    {
+    public function trimToLimitPerSubscription(
+        int $limit = self::ITEMS_PER_SUBSCRIPTION,
+    ): int {
         $em = $this->getEntityManager();
         $conn = $em->getConnection();
+
+        // A new subscription stores its items before its own row. The age condition
+        // keeps the items of a subscription that is in that state.
+        $totalDeleted = $conn->executeStatement(
+            'DELETE FROM feed_item
+             WHERE subscription_guid NOT IN (SELECT guid FROM subscription)
+             AND fetched_at < ?
+             AND guid NOT IN (SELECT feed_item_guid FROM bookmark_status)',
+            [new \DateTimeImmutable('-1 hour')->format('Y-m-d H:i:s')],
+        );
 
         // Get all subscription guids that have items
         $subscriptionGuids = $conn->fetchFirstColumn(
             'SELECT DISTINCT subscription_guid FROM feed_item',
         );
-
-        $totalDeleted = 0;
 
         foreach ($subscriptionGuids as $subscriptionGuid) {
             // Get GUIDs to keep (newest N items)
@@ -173,6 +190,27 @@ class FeedItemRepository extends ServiceEntityRepository
         }
 
         return $totalDeleted;
+    }
+
+    /**
+     * Returns the publication date of the oldest item that the trim keeps, or null
+     * while the subscription holds fewer items than the limit.
+     */
+    public function findOldestKeptPublishedAt(
+        string $subscriptionGuid,
+        int $limit = self::ITEMS_PER_SUBSCRIPTION,
+    ): ?\DateTimeImmutable {
+        $date = $this->getEntityManager()
+            ->getConnection()
+            ->fetchOne(
+                'SELECT published_at FROM feed_item
+                 WHERE subscription_guid = ?
+                 ORDER BY published_at DESC
+                 LIMIT 1 OFFSET ?',
+                [$subscriptionGuid, $limit - 1],
+            );
+
+        return $date === false ? null : new \DateTimeImmutable($date);
     }
 
     #[Returns('list<string>')]

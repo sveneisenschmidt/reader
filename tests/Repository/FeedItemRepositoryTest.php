@@ -13,6 +13,7 @@ namespace App\Tests\Repository;
 use App\Domain\Feed\Entity\FeedItem;
 use App\Domain\Feed\Repository\FeedItemQueryCriteria;
 use App\Domain\Feed\Repository\FeedItemRepository;
+use App\Domain\Feed\Repository\SubscriptionRepository;
 use App\Domain\ItemStatus\Repository\BookmarkStatusRepository;
 use App\Tests\Trait\DatabaseIsolationTrait;
 use PHPUnit\Framework\Attributes\Test;
@@ -49,6 +50,69 @@ class FeedItemRepositoryTest extends KernelTestCase
             'Test Source',
             "Test excerpt for $guid",
             $publishedAt ?? new \DateTimeImmutable(),
+        );
+    }
+
+    private function addSubscription(string $guid): void
+    {
+        static::getContainer()
+            ->get(SubscriptionRepository::class)
+            ->addSubscription(993, "https://example.com/$guid.xml", $guid, $guid);
+    }
+
+    #[Test]
+    public function trimToLimitPerSubscriptionRemovesItemsWithoutSubscription(): void
+    {
+        foreach (['orphanitem123456', 'orphanbookmark12'] as $guid) {
+            $this->repository->upsert(
+                $this->createFeedItem($guid, 'nosubscription12'),
+            );
+        }
+        // A new subscription stores its items before its own row.
+        $this->repository->upsert(
+            $this->createFeedItem('orphanfresh12345', 'newsubscription1'),
+        );
+        static::getContainer()
+            ->get('doctrine')
+            ->getConnection()
+            ->executeStatement(
+                "UPDATE feed_item SET fetched_at = '2020-01-01 00:00:00'
+                 WHERE subscription_guid = 'nosubscription12'",
+            );
+        $this->bookmarkRepository->bookmark(993, 'orphanbookmark12');
+
+        $this->repository->trimToLimitPerSubscription();
+        static::getContainer()->get('doctrine')->getManager()->clear();
+
+        $this->assertNull($this->repository->findByGuid('orphanitem123456'));
+        $this->assertNotNull(
+            $this->repository->findByGuid('orphanbookmark12'),
+        );
+        $this->assertNotNull(
+            $this->repository->findByGuid('orphanfresh12345'),
+        );
+    }
+
+    #[Test]
+    public function findOldestKeptPublishedAtReturnsTheDateOfTheLastKeptItem(): void
+    {
+        $subscriptionGuid = 'oldestkept123456';
+        for ($i = 1; $i <= 3; ++$i) {
+            $this->repository->upsert(
+                $this->createFeedItem(
+                    "oldestkept{$i}12345",
+                    $subscriptionGuid,
+                    new \DateTimeImmutable("2026-01-0{$i} 12:00:00"),
+                ),
+            );
+        }
+
+        $this->assertNull(
+            $this->repository->findOldestKeptPublishedAt($subscriptionGuid, 4),
+        );
+        $this->assertEquals(
+            new \DateTimeImmutable('2026-01-02 12:00:00'),
+            $this->repository->findOldestKeptPublishedAt($subscriptionGuid, 2),
         );
     }
 
@@ -267,6 +331,7 @@ class FeedItemRepositoryTest extends KernelTestCase
     public function trimToLimitPerSubscriptionRemovesExcessItems(): void
     {
         $subscriptionGuid = 'trimfeed12345678';
+        $this->addSubscription($subscriptionGuid);
 
         // Create 5 items
         for ($i = 0; $i < 5; ++$i) {
@@ -294,6 +359,7 @@ class FeedItemRepositoryTest extends KernelTestCase
     public function trimToLimitPerSubscriptionDoesNotRemoveBookmarkedItems(): void
     {
         $subscriptionGuid = 'trimbookmark1234';
+        $this->addSubscription($subscriptionGuid);
         $userId = 994;
         $bookmarkedGuid = 'bookmarkedtrim12';
 

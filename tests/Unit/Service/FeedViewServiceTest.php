@@ -228,6 +228,36 @@ class FeedViewServiceTest extends TestCase
     }
 
     #[Test]
+    public function getViewDataCountsUnreadItemsOnce(): void
+    {
+        $subscriptionService = $this->createStub(SubscriptionService::class);
+        $subscriptionService->method('getSubscriptionsForUser')->willReturn([]);
+        $subscriptionService
+            ->method('getSubscriptionsWithUnreadCounts')
+            ->willReturn([
+                ['sguid' => 'a', 'name' => 'A', 'url' => '', 'count' => 3, 'folder' => null],
+                ['sguid' => 'b', 'name' => 'B', 'url' => '', 'count' => 4, 'folder' => null],
+            ]);
+
+        $feedItemRepository = $this->createMock(FeedItemRepository::class);
+        $feedItemRepository
+            ->expects($this->never())
+            ->method('getUnreadCountsBySubscription');
+        $feedItemRepository->method('findItemsWithStatus')->willReturn([]);
+
+        $service = new FeedViewService(
+            $feedItemRepository,
+            $this->createBookmarkStatusRepositoryStub(),
+            $subscriptionService,
+            $this->createUserPreferenceServiceStub(),
+        );
+
+        $result = $service->getViewData(1);
+
+        $this->assertSame(7, $result['allItemsCount']);
+    }
+
+    #[Test]
     public function getViewDataFindsActiveItem(): void
     {
         $userId = 1;

@@ -134,4 +134,56 @@ class UserPreferenceRepositoryTest extends KernelTestCase
             $this->repository->getValue($userId, $key),
         );
     }
+
+    #[Test]
+    public function readsAllKeysOfAUserWithOneQuery(): void
+    {
+        $userId = 99990;
+        $this->repository->setValue($userId, PreferenceKey::Theme, 'dark');
+        $this->assertSame(
+            'dark',
+            $this->repository->getValue($userId, PreferenceKey::Theme),
+        );
+
+        // A write that bypasses the repository is visible only to a new query.
+        $this->repository
+            ->createQueryBuilder('p')
+            ->update()
+            ->set('p.value', ':value')
+            ->where('p.userId = :userId')
+            ->setParameter('value', 'light')
+            ->setParameter('userId', $userId)
+            ->getQuery()
+            ->execute();
+        // Without this the entity manager answers a new query from its identity map.
+        static::getContainer()->get('doctrine')->getManager()->clear();
+
+        $this->assertSame(
+            'dark',
+            $this->repository->getValue($userId, PreferenceKey::Theme),
+        );
+
+        $this->repository->reset();
+
+        $this->assertSame(
+            'light',
+            $this->repository->getValue($userId, PreferenceKey::Theme),
+        );
+    }
+
+    #[Test]
+    public function aWriteIsVisibleToTheNextRead(): void
+    {
+        $userId = 99989;
+        $key = PreferenceKey::PullToRefresh;
+
+        $this->assertFalse($this->repository->isEnabled($userId, $key));
+        $this->repository->setEnabled($userId, $key, true);
+        $this->assertTrue($this->repository->isEnabled($userId, $key));
+        $this->repository->setValue($userId, PreferenceKey::Theme, 'dark');
+        $this->assertSame(
+            'dark',
+            $this->repository->getValue($userId, PreferenceKey::Theme),
+        );
+    }
 }

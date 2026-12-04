@@ -10,12 +10,13 @@
 
 namespace App\Message;
 
+use App\Domain\Feed\Repository\FeedItemRepository;
 use App\Enum\MessageSource;
 
 class CleanupContentMessage implements RetainableMessageInterface, SourceAwareMessageInterface
 {
     public function __construct(
-        public readonly int $maxItemsPerSubscription = 50,
+        public readonly int $maxItemsPerSubscription = FeedItemRepository::ITEMS_PER_SUBSCRIPTION,
         private MessageSource $source = MessageSource::Webhook,
     ) {
     }

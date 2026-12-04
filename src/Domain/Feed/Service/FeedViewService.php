@@ -42,19 +42,13 @@ class FeedViewService
         $sguids = array_map(fn ($s) => $s->getGuid(), $subscriptions);
         $filterWords = $this->userPreferenceService->getFilterWords($userId);
 
-        // Get unread counts for sidebar (uses optimized query with word filter)
+        // The sidebar counts and the total come from one query. The word filter makes
+        // this query read the title and the excerpt of every item.
         $feeds = $this->subscriptionService->getSubscriptionsWithUnreadCounts(
             $userId,
             $filterWords,
         );
-
-        // Get total unread count (with word filter applied)
-        $unreadCounts = $this->feedItemRepository->getUnreadCountsBySubscription(
-            $sguids,
-            $userId,
-            $filterWords,
-        );
-        $totalUnreadCount = array_sum($unreadCounts);
+        $totalUnreadCount = array_sum(array_column($feeds, 'count'));
 
         // Load items with all filters applied at query level
         $items = $this->feedItemRepository->findItemsWithStatus(

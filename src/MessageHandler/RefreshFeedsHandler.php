@@ -113,11 +113,16 @@ class RefreshFeedsHandler
         // Remove duplicates after all feeds have been imported
         $duplicatesRemoved = $this->persistenceService->deleteDuplicates();
 
+        // The item limit holds after every refresh. It does not depend on the
+        // separate cleanup message.
+        $itemsTrimmed = $this->persistenceService->trimToLimitPerSubscription();
+
         $this->logger->info('Feeds refreshed', [
             'success' => $successCount,
             'skipped' => $skippedCount,
             'failed' => count($subscriptions) - $successCount - $skippedCount,
             'duplicates_removed' => $duplicatesRemoved,
+            'items_trimmed' => $itemsTrimmed,
         ]);
     }
 }
