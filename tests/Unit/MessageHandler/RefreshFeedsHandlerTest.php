@@ -91,6 +91,52 @@ class RefreshFeedsHandlerTest extends TestCase
     }
 
     #[Test]
+    public function liftsTheTimeLimitWhileFetchingAndRestoresItAfterwards(): void
+    {
+        $subscription = $this->createStub(Subscription::class);
+        $subscription->method('getUrl')->willReturn('https://example.com/feed.xml');
+
+        $subscriptionRepository = $this->createStub(
+            SubscriptionRepository::class,
+        );
+        $subscriptionRepository->method('findAll')->willReturn([$subscription]);
+
+        $timeLimitWhileFetching = null;
+        $feedReaderService = $this->createStub(FeedReaderService::class);
+        $feedReaderService
+            ->method('fetchAndPersistFeed')
+            ->willReturnCallback(function () use (&$timeLimitWhileFetching): array {
+                $timeLimitWhileFetching = ini_get('max_execution_time');
+
+                return ['title' => '', 'items' => []];
+            });
+
+        $logger = $this->createStub(LoggerInterface::class);
+
+        $handler = new RefreshFeedsHandler(
+            $feedReaderService,
+            $this->createPersistenceService(),
+            $subscriptionRepository,
+            $this->createStub(EntityManagerInterface::class),
+            $logger,
+            $this->createExceptionHandler($logger),
+            $this->createLockFactory(),
+        );
+
+        $previousTimeLimit = ini_get('max_execution_time');
+        ini_set('max_execution_time', '30');
+
+        try {
+            $handler(new RefreshFeedsMessage());
+
+            $this->assertSame('0', $timeLimitWhileFetching);
+            $this->assertSame('30', ini_get('max_execution_time'));
+        } finally {
+            ini_set('max_execution_time', (string) $previousTimeLimit);
+        }
+    }
+
+    #[Test]
     public function refreshesAllSubscriptionFeeds(): void
     {
         $subscription1 = $this->createMock(Subscription::class);
