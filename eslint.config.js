@@ -16,6 +16,7 @@ export default [
                 setInterval: "readonly",
                 clearInterval: "readonly",
                 fetch: "readonly",
+                FormData: "readonly",
                 sessionStorage: "readonly",
                 MutationObserver: "readonly",
                 HTMLElement: "readonly",

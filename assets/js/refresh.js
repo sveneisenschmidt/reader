@@ -1,6 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
     const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-    const form = document.querySelector("[data-refresh-form]");
 
     const showOverlay = () => {
         let i = 0;
@@ -13,13 +12,19 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 150);
     };
 
-    form?.addEventListener("submit", showOverlay);
-
+    // Safari stops painting the page while a form navigation is pending, so
+    // the refresh is a fetch and the page navigates after the response.
     document
-        .querySelector("[data-trigger-refresh]")
-        ?.addEventListener("click", (e) => {
-            e.preventDefault();
+        .querySelector("[data-refresh-form]")
+        ?.addEventListener("submit", (event) => {
+            const form = event.currentTarget;
+            event.preventDefault();
             showOverlay();
-            form?.requestSubmit();
+            fetch(form.action, { method: "POST", body: new FormData(form) })
+                .then((response) => {
+                    if (!response.ok) throw new Error(response.statusText);
+                    window.location.assign(response.url);
+                })
+                .catch(() => window.location.reload());
         });
 });
