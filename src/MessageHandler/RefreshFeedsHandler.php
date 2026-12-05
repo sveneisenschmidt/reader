@@ -37,6 +37,22 @@ class RefreshFeedsHandler
 
     public function __invoke(RefreshFeedsMessage $message): void
     {
+        // A refresh from the refresh button or the webhook runs inside an HTTP
+        // request. Its time limit, max_execution_time, ends the request before every
+        // feed is fetched. A FrankenPHP worker thread keeps an ini value for its later
+        // requests, so the previous limit is set again afterwards.
+        $previousTimeLimit = (string) ini_get('max_execution_time');
+        set_time_limit(0);
+
+        try {
+            $this->refreshAllFeeds();
+        } finally {
+            ini_set('max_execution_time', $previousTimeLimit);
+        }
+    }
+
+    private function refreshAllFeeds(): void
+    {
         $subscriptions = $this->subscriptionRepository->findAll();
 
         $this->logger->info('Refreshing feeds', [
