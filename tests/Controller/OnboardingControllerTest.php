@@ -147,4 +147,22 @@ class OnboardingControllerTest extends WebTestCase
         $this->assertResponseStatusCodeSame(422);
         $this->assertSelectorExists('.form-error');
     }
+
+    #[Test]
+    public function submittingFeedThatFailsToFetchShowsError(): void
+    {
+        $client = static::createClient();
+        $this->loginAsTestUser($client);
+        $this->deleteAllSubscriptionsForTestUser();
+
+        $crawler = $client->request('GET', '/onboarding');
+
+        $form = $crawler->selectButton('Subscribe')->form();
+        $form['first_feed[feedUrl]'] = 'https://www.reddit.com/r/gone';
+
+        $client->submit($form);
+
+        $this->assertResponseStatusCodeSame(422);
+        $this->assertSelectorTextContains('.form-error', 'Could not fetch URL');
+    }
 }

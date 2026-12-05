@@ -254,6 +254,32 @@ class SubscriptionControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function addingFeedThatFailsToFetchShowsError(): void
+    {
+        $client = static::createClient();
+        $user = $this->loginAsTestUser($client);
+        $this->deleteAllSubscriptionsForTestUser();
+
+        $crawler = $client->request('GET', '/subscriptions');
+
+        $form = $crawler->selectButton('Subscribe')->form();
+        $form['subscriptions[new][url]'] = 'https://www.reddit.com/r/gone';
+
+        $client->submit($form);
+
+        $this->assertResponseStatusCodeSame(422);
+        $this->assertSelectorTextContains('p.form-error', 'Could not fetch URL');
+
+        $subscriptionRepository = static::getContainer()->get(
+            SubscriptionRepository::class,
+        );
+        $this->assertCount(
+            0,
+            $subscriptionRepository->findByUserId($user->getId()),
+        );
+    }
+
+    #[Test]
     public function subscriptionFormShowsArchiveIsCheckbox(): void
     {
         $client = static::createClient();
@@ -577,6 +603,51 @@ class SubscriptionControllerTest extends WebTestCase
         $client->followRedirect();
 
         $this->assertSelectorTextContains('.flash-success', 'skipped');
+
+        unlink($tempFile);
+    }
+
+    #[Test]
+    public function importSkipsFeedThatFailsToFetchAndImportsTheRest(): void
+    {
+        $client = static::createClient();
+        $user = $this->loginAsTestUser($client);
+        $this->deleteAllSubscriptionsForTestUser();
+
+        $opmlContent = '<?xml version="1.0"?>
+            <opml version="2.0">
+                <head><title>Test</title></head>
+                <body>
+                    <outline type="rss" text="Gone" xmlUrl="https://www.reddit.com/r/gone/.rss"/>
+                    <outline type="rss" text="Example Feed" xmlUrl="https://example.com/feed.xml"/>
+                </body>
+            </opml>';
+        $tempFile = tempnam(sys_get_temp_dir(), 'opml');
+        file_put_contents($tempFile, $opmlContent);
+
+        $crawler = $client->request('GET', '/subscriptions');
+
+        $form = $crawler->selectButton('Import')->form();
+        $form['subscriptions[opml]']->upload($tempFile);
+
+        $client->submit($form);
+
+        $this->assertResponseRedirects('/subscriptions');
+        $client->followRedirect();
+
+        $this->assertSelectorTextContains('body', '1 feed(s) imported');
+        $this->assertSelectorTextContains('body', '1 feed(s) skipped');
+
+        $subscriptionRepository = static::getContainer()->get(
+            SubscriptionRepository::class,
+        );
+        $subscriptions = $subscriptionRepository->findByUserId($user->getId());
+
+        $this->assertCount(1, $subscriptions);
+        $this->assertSame(
+            'https://example.com/feed.xml',
+            $subscriptions[0]->getUrl(),
+        );
 
         unlink($tempFile);
     }

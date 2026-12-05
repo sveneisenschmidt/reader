@@ -133,10 +133,18 @@ class SubscriptionController extends AbstractController
                         continue;
                     }
 
-                    $subscription = $this->subscriptionService->addSubscription(
-                        $user->getId(),
-                        $feedUrl,
-                    );
+                    // A resolver can return a feed URL without fetching it, so this
+                    // is the first fetch of that URL and it can fail.
+                    try {
+                        $subscription = $this->subscriptionService->addSubscription(
+                            $user->getId(),
+                            $feedUrl,
+                        );
+                    } catch (\Exception) {
+                        ++$skipped;
+
+                        continue;
+                    }
 
                     // Update folder if provided
                     if (!empty($feed['folder'])) {
@@ -211,16 +219,28 @@ class SubscriptionController extends AbstractController
                             );
                         $hasError = true;
                     } else {
-                        $subscription = $this->subscriptionService->addSubscription(
-                            $user->getId(),
-                            $feedUrl,
-                        );
-                        // Feed content is already fetched by addSubscription (via getFeedTitle)
-                        // Just update the refresh timestamp for this subscription
-                        $this->subscriptionService->updateRefreshTimestamp(
-                            $subscription,
-                        );
-                        $this->addFlash('success', 'Feed added.');
+                        try {
+                            $subscription = $this->subscriptionService->addSubscription(
+                                $user->getId(),
+                                $feedUrl,
+                            );
+                            // addSubscription has fetched and stored the feed items,
+                            // so only the refresh timestamp is left to set.
+                            $this->subscriptionService->updateRefreshTimestamp(
+                                $subscription,
+                            );
+                            $this->addFlash('success', 'Feed added.');
+                        } catch (\Exception $e) {
+                            $form
+                                ->get('new')
+                                ->get('url')
+                                ->addError(
+                                    new FormError(
+                                        'Could not fetch URL: '.$e->getMessage(),
+                                    ),
+                                );
+                            $hasError = true;
+                        }
                     }
                 }
             }
