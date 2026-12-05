@@ -35,6 +35,15 @@ class MockHttpClientFactory
             ]);
         }
 
+        // Return not found for the subreddit "gone". The Reddit resolver builds
+        // the feed URL without a fetch, so this is the first fetch of the URL.
+        if (str_contains($url, 'reddit.com/r/gone/')) {
+            return new MockResponse('', [
+                'http_code' => 404,
+                'response_headers' => [],
+            ]);
+        }
+
         $fixturesPath = __DIR__.'/../Fixtures';
         $feedContent = file_get_contents($fixturesPath.'/valid-feed.xml');
 
